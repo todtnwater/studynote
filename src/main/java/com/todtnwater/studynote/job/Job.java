@@ -77,8 +77,19 @@ public class Job {
         this.updatedAt = now;
     }
 
+    /** 관리자 녹음의 작업은 이만큼 더해서, 다른 사용자의 어떤 작업보다 먼저 처리한다 (관리자 요약 > 남의 받아쓰기) */
+    public static final int PRIORITY_ADMIN_BONUS = 100;
+
     public static Job transcribe(Long chunkId) {
-        return new Job(TYPE_TRANSCRIBE, chunkId, PRIORITY_TRANSCRIBE);
+        return transcribe(chunkId, false);
+    }
+
+    public static Job transcribe(Long chunkId, boolean adminOwner) {
+        return new Job(TYPE_TRANSCRIBE, chunkId, PRIORITY_TRANSCRIBE + (adminOwner ? PRIORITY_ADMIN_BONUS : 0));
+    }
+
+    public static Job summarize(Long recordingId, boolean adminOwner) {
+        return new Job(TYPE_SUMMARIZE, recordingId, PRIORITY_SUMMARIZE + (adminOwner ? PRIORITY_ADMIN_BONUS : 0));
     }
 
     public static Job summarize(Long recordingId) {

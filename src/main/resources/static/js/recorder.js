@@ -1,5 +1,5 @@
 // 전역 녹음기: 5분 조각 녹음(조각끼리 10초 겹침), IndexedDB 업로드 큐(지수 백오프), 사이드바 미니 표시줄
-import { api, ApiError, h, openDialog, toast, formatDuration, parseLocalIso, icon, isAdmin, formatDateTime } from './api.js';
+import { api, ApiError, h, openDialog, toast, formatDuration, parseLocalIso, icon, canRecord, formatDateTime } from './api.js';
 
 const CHUNK_MS = 5 * 60 * 1000;
 // 다음 조각 녹음기를 이 시간만큼 먼저 켜서 경계에서 잘리는 말을 양쪽 조각에 모두 담는다.
@@ -1033,7 +1033,7 @@ export function initRecorder(barEl) {
   recoverPartials().finally(() => processQueue());
 
   // 녹음하던 탭이 새로고침·종료·컴퓨터 꺼짐으로 사라졌으면, 다시 들어왔을 때 이어서 녹음하거나 끝내게 묻는다
-  if (isAdmin()) setTimeout(() => { checkInterruptedRecordings(); }, 1500);
+  if (canRecord()) setTimeout(() => { checkInterruptedRecordings(); }, 1500);
 }
 
 // ---------- 끊긴 녹음 ----------

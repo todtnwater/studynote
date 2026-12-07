@@ -1,6 +1,6 @@
 // 페이지 화면: 제목, Toast UI 에디터, 자동 저장, 브레드크럼, 하위 페이지, 녹음 섹션
 import {
-  get, put, api, h, setChildren, toast, isDarkMode, handleContentLinks, setDocTitle, isAdmin,
+  get, put, api, h, setChildren, toast, isDarkMode, handleContentLinks, setDocTitle, isAdmin, canRecord,
   icon, iconButton, openMenu, setTopbar, breadcrumbs, fillBreadcrumbs, openDialog,
 } from './api.js';
 import { updateTreeTitle, createPage, pageMenuItems } from './tree.js';
@@ -557,7 +557,7 @@ export function renderPage(id, root) {
     setDocTitle(detail.title || '제목 없음');
 
     if (isOwner()) {
-      setTopbar(crumbs, isAdmin()
+      setTopbar(crumbs, canRecord()
         ? [shareChip, statusEl, recBtn, modeBtn, moreBtn]
         : [shareChip, statusEl, modeBtn, moreBtn]);
       fetchShareStatus(id)
@@ -600,7 +600,7 @@ export function renderPage(id, root) {
     }
     applyMode();
     if (isOwner()) {
-      recSection = isAdmin() ? mountRecordingsSection(recHost, id, currentTitle) : null;
+      recSection = canRecord() ? mountRecordingsSection(recHost, id, currentTitle) : null;
     } else {
       recSection = mountSharedRecordingsSection(recHost, id);
     }

@@ -453,3 +453,8 @@ export function formatDuration(ms) {
 export function isAdmin() {
   return document.body.dataset.admin === 'true';
 }
+
+// 녹음 가능 여부 (관리자이거나 관리자가 녹음을 허락한 사용자). 화면 표시용이고, 녹음 시작은 서버가 다시 검사한다.
+export function canRecord() {
+  return document.body.dataset.canRecord === 'true';
+}

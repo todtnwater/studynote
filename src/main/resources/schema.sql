@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS users (
     role          VARCHAR(20)  NOT NULL DEFAULT 'USER',
     status        VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',
     must_change_password TINYINT(1) NOT NULL DEFAULT 0,
+    can_record    TINYINT(1)   NOT NULL DEFAULT 0,
     created_at    DATETIME     NOT NULL,
     UNIQUE KEY uk_users_username (username)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

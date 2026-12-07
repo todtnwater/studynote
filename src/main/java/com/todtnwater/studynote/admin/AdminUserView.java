@@ -10,5 +10,6 @@ public record AdminUserView(
         String status,
         LocalDateTime createdAt,
         long pageCount,
-        boolean self) {
+        boolean self,
+        boolean canRecord) {
 }

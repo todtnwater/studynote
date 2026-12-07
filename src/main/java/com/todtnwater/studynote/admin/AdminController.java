@@ -46,8 +46,11 @@ public class AdminController {
 
     @PatchMapping("/users/{id}")
     public AdminUserView update(@PathVariable("id") Long id, @RequestBody AdminUserUpdateRequest request) {
-        String status = request == null || request.status() == null ? "" : request.status().trim().toUpperCase();
-        return adminService.updateStatus(currentUser.id(), id, status);
+        if (request == null) {
+            return adminService.update(currentUser.id(), id, null, null);
+        }
+        String status = request.status() == null ? null : request.status().trim().toUpperCase();
+        return adminService.update(currentUser.id(), id, status, request.canRecord());
     }
 
     @PostMapping("/users/{id}/reset-password")

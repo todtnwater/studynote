@@ -42,6 +42,9 @@ public class User {
     @Column(name = "must_change_password", nullable = false)
     private boolean mustChangePassword = false;
 
+    @Column(name = "can_record", nullable = false)
+    private boolean canRecord = false;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
@@ -109,6 +112,19 @@ public class User {
 
     public boolean isAdmin() {
         return ROLE_ADMIN.equals(role);
+    }
+
+    public boolean isCanRecord() {
+        return canRecord;
+    }
+
+    public void setCanRecord(boolean canRecord) {
+        this.canRecord = canRecord;
+    }
+
+    /** 녹음해도 되는지: 관리자이거나, 관리자가 녹음을 허락한 사용자 */
+    public boolean mayRecord() {
+        return isAdmin() || canRecord;
     }
 
     public LocalDateTime getCreatedAt() {

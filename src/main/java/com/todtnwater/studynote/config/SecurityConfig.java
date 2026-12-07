@@ -123,7 +123,8 @@ public class SecurityConfig {
                         // 공유 링크: 로그인 없이 읽기만 (토큰·주인 상태 검사는 ShareService가 한다)
                         .requestMatchers(HttpMethod.GET, "/s/**", "/api/public/**").permitAll()
                         .requestMatchers("/api/worker/**").denyAll()
-                        .requestMatchers("/api/recordings", "/api/recordings/**", "/api/admin/**").hasRole("ADMIN")
+                        // 녹음 API는 본인 녹음만 다룬다. 새 녹음 시작은 RecordingService가 녹음 권한(관리자·허용된 사용자)을 검사
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().hasRole("USER"))
                 .formLogin(form -> form
                         .loginPage("/login")

@@ -2542,6 +2542,26 @@ dialog.modal::backdrop {
   display: none !important;
 }
 
+/* 녹음은 관리자 + 관리자가 허락한 사용자만 */
+.no-record .recorder-only {
+  display: none !important;
+}
+
+.rec-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rec-toggle input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: pointer;
+}
+
 .sb-badge {
   margin-left: auto;
   min-width: 18px;

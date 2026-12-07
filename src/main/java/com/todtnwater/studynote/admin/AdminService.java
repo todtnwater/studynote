@@ -65,7 +65,8 @@ public class AdminService {
                     u.getStatus(),
                     u.getCreatedAt(),
                     pageCounts.getOrDefault(u.getId(), 0L),
-                    u.getId().equals(currentUserId)));
+                    u.getId().equals(currentUserId),
+                    u.mayRecord()));
         }
         return result;
     }
@@ -76,15 +77,27 @@ public class AdminService {
     }
 
     @Transactional
-    public AdminUserView updateStatus(Long currentUserId, Long targetId, String status) {
-        if (!User.STATUS_ACTIVE.equals(status) && !User.STATUS_DISABLED.equals(status)) {
+    public AdminUserView update(Long currentUserId, Long targetId, String status, Boolean canRecord) {
+        if (status == null && canRecord == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "바꿀 내용이 없습니다");
+        }
+        if (status != null && !User.STATUS_ACTIVE.equals(status) && !User.STATUS_DISABLED.equals(status)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "상태는 ACTIVE 또는 DISABLED만 가능합니다");
         }
         User target = findTarget(currentUserId, targetId);
-        target.setStatus(status);
+        if (status != null) {
+            target.setStatus(status);
+        }
+        if (canRecord != null) {
+            if (canRecord && User.STATUS_PENDING.equals(target.getStatus())) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "승인 대기 중인 계정은 먼저 승인하세요");
+            }
+            target.setCanRecord(canRecord);
+        }
         userRepository.save(target);
         return new AdminUserView(target.getId(), target.getUsername(), target.getDisplayName(),
-                target.getRole(), target.getStatus(), target.getCreatedAt(), countPages(target.getId()), false);
+                target.getRole(), target.getStatus(), target.getCreatedAt(), countPages(target.getId()), false,
+                target.mayRecord());
     }
 
     @Transactional

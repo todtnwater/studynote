@@ -1,5 +1,5 @@
 // 앱 초기화와 해시 라우터
-import { h, setChildren, toast, setDocTitle, setTopbar, breadcrumbs, openMenu, closeMenu, icon, isAdmin } from './api.js';
+import { h, setChildren, toast, setDocTitle, setTopbar, breadcrumbs, openMenu, closeMenu, icon, isAdmin, canRecord } from './api.js';
 import { renderAdmin, refreshPendingBadge } from './admin.js';
 import { renderJobs } from './jobs.js';
 import { openChangePasswordDialog, checkMustChangePassword } from './account.js';
@@ -163,7 +163,7 @@ function renderHome(root) {
     setChildren(wrap, [
       h('h1', { class: 'view-title', text: `${displayName}의 노트` }),
       h('p', { class: 'lead', text: roots.length
-        ? (isAdmin()
+        ? (canRecord()
           ? '왼쪽에서 페이지를 고르거나 새 페이지를 만드세요. 녹음은 받아쓰기와 요약이 되어 페이지 아래에 붙습니다.'
           : '왼쪽에서 페이지를 고르거나 새 페이지를 만드세요.')
         : '아직 페이지가 없습니다. 첫 페이지를 만들거나 노션에서 가져와 시작하세요.' }),
@@ -265,7 +265,7 @@ async function route() {
     current = renderTeam(view);
   } else if (parts[0] === 'search') {
     current = renderSearch(params.get('q') || '', view);
-  } else if (parts[0] === 'recordings' && !isAdmin()) {
+  } else if (parts[0] === 'recordings' && !canRecord()) {
     current = renderNotFound(view);
   } else if (parts[0] === 'recordings' && /^\d+$/.test(parts[1] || '')) {
     current = renderRecordingDetail(Number(parts[1]), view);
@@ -293,8 +293,10 @@ window.addEventListener('studynote:recorder', (e) => {
 
 // ---------- 시작 ----------
 
-if (isAdmin()) {
+if (canRecord()) {
   initRecorder(recorderBar);
+}
+if (isAdmin()) {
   refreshPendingBadge();
   setInterval(refreshPendingBadge, 60000);
 }

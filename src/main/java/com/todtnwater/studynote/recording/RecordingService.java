@@ -2,6 +2,7 @@ package com.todtnwater.studynote.recording;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -15,6 +16,7 @@ import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +29,8 @@ import com.todtnwater.studynote.common.StorageService;
 import com.todtnwater.studynote.config.AppProperties;
 import com.todtnwater.studynote.job.Job;
 import com.todtnwater.studynote.job.JobRepository;
+import com.todtnwater.studynote.user.User;
+import com.todtnwater.studynote.user.UserRepository;
 
 @Service
 public class RecordingService {
@@ -49,17 +53,47 @@ public class RecordingService {
     private final JobRepository jobRepository;
     private final StorageService storageService;
     private final AppProperties props;
+    private final UserRepository userRepository;
+
+    /** 관리자가 아닌 사용자의 하루 녹음 한도(분). 0 이하면 한도 없음 */
+    @Value("${studynote.recording.daily-limit-minutes:600}")
+    private int dailyLimitMinutes = 600;
 
     public RecordingService(RecordingRepository recordingRepository,
                             RecordingChunkRepository chunkRepository,
                             JobRepository jobRepository,
                             StorageService storageService,
-                            AppProperties props) {
+                            AppProperties props,
+                            UserRepository userRepository) {
         this.recordingRepository = recordingRepository;
         this.chunkRepository = chunkRepository;
         this.jobRepository = jobRepository;
         this.storageService = storageService;
         this.props = props;
+        this.userRepository = userRepository;
+    }
+
+    /** 녹음 주인이 관리자인지. 관리자 녹음의 작업은 GPU에서 항상 먼저 처리한다 */
+    private boolean ownerIsAdmin(Long userId) {
+        return userId != null && userRepository.findById(userId).map(User::isAdmin).orElse(false);
+    }
+
+    /** 새 녹음을 시작해도 되는지: 녹음 권한 + (관리자가 아니면) 오늘 쓴 시간이 한도 안인지 */
+    private void requireMayStartRecording(Long userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "녹음 권한이 없습니다"));
+        if (!user.mayRecord()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "녹음 권한이 없습니다. 관리자에게 녹음 허용을 요청하세요");
+        }
+        if (user.isAdmin() || dailyLimitMinutes <= 0) {
+            return;
+        }
+        int chunkMinutes = Math.max(1, props.recording().chunkMinutes());
+        long usedMinutes = chunkRepository.countUserChunksSince(userId, LocalDate.now().atStartOfDay()) * chunkMinutes;
+        if (usedMinutes + chunkMinutes > dailyLimitMinutes) {
+            throw new ApiException(HttpStatus.FORBIDDEN,
+                    "오늘 녹음 한도(" + (dailyLimitMinutes / 60) + "시간)를 다 썼습니다. 내일 다시 녹음할 수 있습니다");
+        }
     }
 
     // ===================== 사용자 API =====================
@@ -74,6 +108,7 @@ public class RecordingService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "녹음 방식은 MIC 또는 ZOOM이어야 합니다");
         }
         String language = normalizeLanguage(req.language());
+        requireMayStartRecording(userId);
         if (req.pageId() != null) {
             requireOwnedPage(userId, req.pageId());
         }
@@ -234,7 +269,7 @@ public class RecordingService {
         recording.setTranscript(buildTranscript(chunks));
         recording.setStatus(Recording.STATUS_SUMMARIZING);
         recording.setError(null);
-        jobRepository.save(Job.summarize(recording.getId()));
+        jobRepository.save(Job.summarize(recording.getId(), ownerIsAdmin(recording.getUserId())));
         log.info("요약 재시도 등록: recording={}", id);
         return toDetail(recording);
     }
@@ -326,7 +361,7 @@ public class RecordingService {
         LocalDateTime now = LocalDateTime.now();
         RecordingChunk chunk = new RecordingChunk(recordingId, seq, offsetMs, leadMs, tailMs, audioPath, sizeBytes, now);
         chunkRepository.saveAndFlush(chunk);
-        jobRepository.save(Job.transcribe(chunk.getId()));
+        jobRepository.save(Job.transcribe(chunk.getId(), ownerIsAdmin(recording.getUserId())));
         recording.setLastChunkAt(now);
         return new ChunkAddResult(new ChunkUploadResponse(chunk.getId(), chunk.getSeq()), true);
     }
@@ -499,7 +534,7 @@ public class RecordingService {
         recording.setTranscript(buildTranscript(chunks));
         recording.setStatus(Recording.STATUS_SUMMARIZING);
         recording.setError(null);
-        jobRepository.save(Job.summarize(recordingId));
+        jobRepository.save(Job.summarize(recordingId, ownerIsAdmin(recording.getUserId())));
         log.info("녹음 {}: 받아쓰기 조립 완료(조각 {}개, 실패 {}개), 요약 작업 등록", recordingId, chunks.size(), failed);
     }
 

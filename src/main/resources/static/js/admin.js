@@ -29,7 +29,7 @@ export function renderAdmin(root) {
   const listHost = h('div', {}, h('p', { class: 'muted', text: '불러오는 중…' }));
   root.appendChild(h('div', { class: 'content admin-view' },
     h('h1', { class: 'view-title', text: '사용자 관리' }),
-    h('p', { class: 'lead', text: '가입 신청을 승인해야 로그인할 수 있습니다. 승인된 사용자는 녹음을 뺀 모든 기능을 쓸 수 있고, 각자 자기 페이지만 봅니다.' }),
+    h('p', { class: 'lead', text: '가입 신청을 승인해야 로그인할 수 있습니다. 승인된 사용자는 각자 자기 페이지만 봅니다. 녹음은 "녹음 허용"을 켠 사용자만 할 수 있고, 하루 10시간까지입니다. 받아쓰기·요약은 관리자 녹음이 항상 먼저 처리됩니다.' }),
     listHost));
 
   async function act(button, fn, doneMessage) {
@@ -122,6 +122,29 @@ export function renderAdmin(root) {
     setTimeout(() => input.select(), 0);
   }
 
+  function recordCell(u) {
+    if (u.self || u.role === 'ADMIN') return h('span', { class: 'admin-sub', text: '항상' });
+    if (u.status === 'PENDING') return h('span', { class: 'admin-sub', text: '—' });
+    const box = h('input', { type: 'checkbox', checked: !!u.canRecord, 'aria-label': `${u.displayName} 녹음 허용` });
+    box.addEventListener('change', async () => {
+      const want = box.checked;
+      box.disabled = true;
+      try {
+        await patch(`/api/admin/users/${u.id}`, { canRecord: want });
+        u.canRecord = want;
+        toast(want
+          ? `${u.displayName} 님의 녹음을 허용했습니다. 새로고침하면 녹음 버튼이 보입니다`
+          : `${u.displayName} 님의 녹음 허용을 껐습니다. 이미 만든 녹음은 그대로 남습니다`, 'info');
+      } catch (e) {
+        box.checked = !want;
+        toast(e.message, 'error');
+      } finally {
+        box.disabled = false;
+      }
+    });
+    return h('label', { class: 'rec-toggle' }, box, h('span', { text: '허용' }));
+  }
+
   function row(u) {
     const statusClass = `pill status-${(u.status || 'unknown').toLowerCase()}`;
     return h('tr', {},
@@ -129,6 +152,7 @@ export function renderAdmin(root) {
         h('div', { text: u.displayName }),
         h('div', { class: 'admin-sub', text: u.username })),
       h('td', {}, h('span', { class: statusClass, text: STATUS_LABEL[u.status] || u.status })),
+      h('td', {}, recordCell(u)),
       h('td', { class: 'num hide-mobile', text: String(u.pageCount) }),
       h('td', { class: 'hide-mobile admin-sub', text: formatDateTime(u.createdAt) }),
       h('td', {}, h('div', { class: 'admin-actions' }, actionButtons(u))));
@@ -150,6 +174,7 @@ export function renderAdmin(root) {
       h('thead', {}, h('tr', {},
         h('th', { text: '이름' }),
         h('th', { text: '상태' }),
+        h('th', { text: '녹음' }),
         h('th', { class: 'num hide-mobile', text: '페이지' }),
         h('th', { class: 'hide-mobile', text: '가입일' }),
         h('th', {}))),
