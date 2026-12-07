@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>공유된 페이지</title>
+  <link rel="stylesheet" href="/vendor/toastui/toastui-editor.min.css">
+  <link rel="stylesheet" href="/vendor/toastui/toastui-editor-dark.css">
+  <link rel="stylesheet" href="/css/app.css" th:href="@{/css/app.css}">
+  <script src="/vendor/toastui/toastui-editor-all.min.js"></script>
+  <script type="module" src="/js/share.js" th:src="@{/js/share.js}"></script>
+</head>
+<body class="app-body share-body share-solo" th:attr="data-token=${token}">
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar" aria-label="공유된 페이지 목록" hidden>
+    <div class="sb-top">
+      <a class="ws-btn share-ws" id="share-home" href="#/">
+        <span class="ws-avatar" id="share-avatar" aria-hidden="true"></span>
+        <span class="ws-name" id="share-title"></span>
+      </a>
+    </div>
+    <div class="sidebar-tree share-tree" id="tree" aria-label="페이지"></div>
+  </aside>
+  <div class="sidebar-backdrop" id="sidebar-backdrop" aria-hidden="true"></div>
+
+  <div class="main-col">
+    <header class="topbar" id="topbar">
+      <button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="페이지 목록 열기" aria-controls="sidebar" aria-expanded="false" hidden>
+        <svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.25h11M2.5 8h11M2.5 11.75h11"/></svg>
+      </button>
+      <div class="topbar-slot">
+        <div class="topbar-left"><nav class="breadcrumbs" id="crumbs" aria-label="위치"></nav></div>
+        <div class="topbar-right"><span class="share-owner" id="share-owner"></span></div>
+      </div>
+    </header>
+    <main class="view" id="view"><p class="content loading">불러오는 중…</p></main>
+  </div>
+</div>
+</body>
+</html>

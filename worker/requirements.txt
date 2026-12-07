@@ -1,0 +1,5 @@
+requests>=2.32,<3
+python-dotenv>=1.0,<2
+faster-whisper==1.2.1
+# faster-whisper 1.2.1은 av.open(metadata_errors=...)를 쓰는데 PyAV 15부터 그 인자가 없어짐
+av==14.2.0

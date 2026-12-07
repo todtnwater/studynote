@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="_csrf" th:content="${_csrf.token}">
+  <meta name="_csrf_header" th:content="${_csrf.headerName}">
+  <title>StudyNote</title>
+  <link rel="stylesheet" href="/vendor/toastui/toastui-editor.min.css">
+  <link rel="stylesheet" href="/vendor/toastui/toastui-editor-dark.css">
+  <link rel="stylesheet" href="/css/app.css" th:href="@{/css/app.css}">
+  <script src="/vendor/toastui/toastui-editor-all.min.js"></script>
+  <script src="/vendor/toastui/ko-kr.js"></script>
+  <script type="module" src="/js/app.js" th:src="@{/js/app.js}"></script>
+</head>
+<body class="app-body" th:classappend="${isAdmin} ? 'role-admin' : 'role-user'" th:attr="data-admin=${isAdmin}">
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar" aria-label="사이드바">
+    <div class="sb-top">
+      <button type="button" class="ws-btn" id="ws-btn" aria-haspopup="menu" aria-expanded="false">
+        <span class="ws-avatar" id="ws-avatar" aria-hidden="true">S</span>
+        <span class="ws-name"><span id="display-name" th:text="${displayName}">사용자</span>의 노트</span>
+        <svg class="icon ws-chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.25l3.5 3.5 3.5-3.5"/></svg>
+      </button>
+      <form class="logout-form" id="logout-form" method="post" action="/logout" th:action="@{/logout}" hidden>
+        <button type="submit">로그아웃</button>
+      </form>
+    </div>
+
+    <nav class="sb-quick" aria-label="빠른 메뉴">
+      <a class="sb-row" href="#/" id="home-link">
+        <svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.25 7.25L8 2.5l5.75 4.75"/><path d="M3.75 6.25v7h8.5v-7"/></svg>
+        <span>홈</span>
+      </a>
+      <form class="sb-row sb-search" id="search-form" role="search">
+        <svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25L13.5 13.5"/></svg>
+        <input type="search" class="search-input" id="search-input" name="q" placeholder="검색" aria-label="페이지와 녹음 검색" autocomplete="off" enterkeyhint="search">
+      </form>
+      <a class="sb-row admin-only" href="#/recordings" id="all-recordings-link">
+        <svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7v2M5.25 5v6M8 2.5v11M10.75 5v6M13.5 7v2"/></svg>
+        <span>모든 녹음</span>
+      </a>
+      <a class="sb-row admin-only" href="#/jobs" id="jobs-link">
+        <svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.25" y="3" width="11.5" height="8" rx="1.25"/><path d="M5.5 13.5h5M8 11v2.5M4.75 8.5l2-2 1.75 1.5 2.75-3"/></svg>
+        <span>작업 현황</span>
+      </a>
+      <a class="sb-row admin-only" href="#/admin" id="admin-link">
+        <svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5.5" r="2.25"/><path d="M2 13c.4-2.3 2-3.5 4-3.5s3.6 1.2 4 3.5"/><path d="M11 4.25a2 2 0 010 3.5M12.5 9.75c.9.5 1.4 1.6 1.5 3.25"/></svg>
+        <span>사용자 관리</span>
+        <span class="sb-badge" id="pending-badge" hidden></span>
+      </a>
+      <button type="button" class="sb-row" id="notion-import-btn">
+        <svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.25v7.5M5 7l3 3 3-3M2.75 11v2.75h10.5V11"/></svg>
+        <span>노션 가져오기</span>
+      </button>
+      <a class="sb-row" href="#/team" id="team-link">
+        <svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5.5" r="2.25"/><path d="M2 13c.4-2.3 2-3.5 4-3.5s3.6 1.2 4 3.5"/><path d="M11 4.25a2 2 0 010 3.5M12.5 9.75c.9.5 1.4 1.6 1.5 3.25"/></svg>
+        <span>팀 공유</span>
+        <span class="sb-badge" id="team-badge" hidden></span>
+      </a>
+    </nav>
+
+    <div class="sb-scroll">
+      <div class="sb-section">
+        <span class="sb-label" id="pages-label">페이지</span>
+        <button type="button" class="icon-btn sb-add" id="new-page-btn" aria-label="새 페이지 추가" title="새 페이지 추가">
+          <svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.25v9.5M3.25 8h9.5"/></svg>
+        </button>
+      </div>
+      <div class="sidebar-tree" id="tree" aria-labelledby="pages-label"></div>
+      <div class="sb-section" id="team-section" hidden>
+        <span class="sb-label" id="team-label">공유받은 페이지</span>
+      </div>
+      <div class="sidebar-tree team-tree" id="team-tree" aria-labelledby="team-label" hidden></div>
+    </div>
+    <div class="recorder-bar admin-only" id="recorder-bar" aria-live="polite"></div>
+  </aside>
+  <div class="sidebar-backdrop" id="sidebar-backdrop" aria-hidden="true"></div>
+
+  <div class="main-col">
+    <header class="topbar" id="topbar">
+      <button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="사이드바 열기" aria-controls="sidebar" aria-expanded="false">
+        <svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.25h11M2.5 8h11M2.5 11.75h11"/></svg>
+      </button>
+      <div class="topbar-slot" id="topbar-slot"></div>
+    </header>
+    <main class="view" id="view"></main>
+  </div>
+</div>
+</body>
+</html>

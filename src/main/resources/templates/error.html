@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="robots" content="noindex, nofollow" th:if="${shareError} or ${joinError}">
+    <title>오류 · StudyNote</title>
+    <link rel="stylesheet" href="/css/app.css" th:href="@{/css/app.css}">
+</head>
+<body class="auth-page error-page">
+<main class="auth-card" th:if="${shareError}">
+    <p class="error-code">404</p>
+    <h1 class="auth-title">공유가 없거나 중지되었습니다</h1>
+    <p class="muted">링크 주소가 잘못되었거나, 공유한 사람이 공유를 중지했습니다.</p>
+</main>
+<main class="auth-card" th:if="${joinError}">
+    <p class="error-code">404</p>
+    <h1 class="auth-title">초대 링크가 없거나 중지되었습니다</h1>
+    <p class="muted">링크 주소가 잘못되었거나, 페이지 주인이 초대 링크를 끄거나 새로 만들었습니다. 주인에게 새 링크를 받으세요.</p>
+    <a class="btn btn-primary" href="/" th:href="@{/}">처음으로 돌아가기</a>
+</main>
+<main class="auth-card" th:unless="${shareError} or ${joinError}">
+    <p class="error-code" th:text="${status} ?: '오류'">오류</p>
+    <div th:switch="${status}">
+        <h1 class="auth-title" th:case="403">접근할 수 없습니다</h1>
+        <h1 class="auth-title" th:case="404">페이지가 없습니다</h1>
+        <h1 class="auth-title" th:case="500">서버 오류</h1>
+        <h1 class="auth-title" th:case="*">문제가 생겼습니다</h1>
+    </div>
+    <div th:switch="${status}">
+        <p class="muted" th:case="403">접근할 수 없는 요청입니다. 페이지를 새로고침한 뒤 다시 시도하세요.</p>
+        <p class="muted" th:case="404">페이지를 찾을 수 없습니다.</p>
+        <p class="muted" th:case="500">서버 오류가 발생했습니다.</p>
+        <p class="muted" th:case="*">요청을 처리하지 못했습니다. 잠시 후 다시 시도하세요.</p>
+    </div>
+    <a class="btn btn-primary" href="/" th:href="@{/}">처음으로 돌아가기</a>
+</main>
+</body>
+</html>

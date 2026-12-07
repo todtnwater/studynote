@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="_csrf" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:content="${_csrf.headerName}">
+    <title>StudyNote</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body class="auth-page">
+<main class="auth-card">
+    <h1 class="auth-title">StudyNote</h1>
+    <p class="muted">로그인하고 수업 노트를 이어서 정리하세요.</p>
+
+    <div class="alert alert-error" th:if="${param.error}">아이디 또는 비밀번호가 올바르지 않습니다.</div>
+    <div class="alert alert-info" th:if="${param.logout}">로그아웃되었습니다.</div>
+    <div class="alert alert-info" th:if="${param.signup}">가입 완료! 이제 로그인하세요.</div>
+    <div class="alert alert-info" th:if="${param.expired}">세션이 만료됐습니다. 다시 로그인하세요.</div>
+    <div class="alert alert-info" th:if="${param.applied}">가입 신청이 접수됐습니다. 관리자가 승인하면 로그인할 수 있습니다.</div>
+    <div class="alert alert-error" th:if="${param.pending}">아직 승인되지 않았거나 사용이 정지된 계정입니다. 관리자에게 문의하세요.</div>
+
+    <form th:action="@{/login}" method="post">
+        <div class="field">
+            <label for="username">아이디</label>
+            <input type="text" id="username" name="username" autocomplete="username" required autofocus>
+        </div>
+        <div class="field">
+            <label for="password">비밀번호</label>
+            <input type="password" id="password" name="password" autocomplete="current-password" required>
+        </div>
+        <button type="submit" class="btn btn-primary">로그인</button>
+    </form>
+
+    <p class="muted" th:if="${signupEnabled}">
+        계정이 없으신가요? <a th:href="@{/signup}">회원가입</a>
+    </p>
+</main>
+</body>
+</html>

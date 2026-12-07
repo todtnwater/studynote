@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="_csrf" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:content="${_csrf.headerName}">
+    <title>StudyNote</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body class="auth-page">
+<main class="auth-card">
+    <h1 class="auth-title">StudyNote 회원가입</h1>
+    <p class="muted">가입 신청 후 관리자가 승인하면 로그인할 수 있습니다.</p>
+    <p class="muted">아이디는 4~30자의 영문·숫자·밑줄(_), 비밀번호는 8자 이상입니다.</p>
+
+    <div class="alert alert-error" th:if="${error}" th:text="${error}">오류</div>
+
+    <form th:action="@{/signup}" method="post">
+        <div class="field">
+            <label for="username">아이디</label>
+            <input type="text" id="username" name="username" th:value="${username}"
+                   autocomplete="username" minlength="4" maxlength="30" pattern="[A-Za-z0-9_]{4,30}" required autofocus>
+        </div>
+        <div class="field">
+            <label for="displayName">표시 이름 <span class="muted">(비우면 아이디 사용)</span></label>
+            <input type="text" id="displayName" name="displayName" th:value="${displayName}"
+                   autocomplete="nickname" maxlength="50">
+        </div>
+        <div class="field">
+            <label for="password">비밀번호</label>
+            <input type="password" id="password" name="password" autocomplete="new-password" minlength="8" required>
+        </div>
+        <div class="field">
+            <label for="passwordConfirm">비밀번호 확인</label>
+            <input type="password" id="passwordConfirm" name="passwordConfirm" autocomplete="new-password" minlength="8" required>
+        </div>
+        <button type="submit" class="btn btn-primary">가입하기</button>
+    </form>
+
+    <p class="muted">
+        이미 계정이 있으신가요? <a th:href="@{/login}">로그인</a>
+    </p>
+</main>
+</body>
+</html>

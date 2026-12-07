@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="no-referrer">
+    <title>팀 페이지 초대 · StudyNote</title>
+    <link rel="stylesheet" href="/css/app.css" th:href="@{/css/app.css}">
+</head>
+<body class="auth-page join-page">
+<main class="auth-card join-card">
+    <p class="join-kicker">팀 페이지 초대</p>
+    <div class="join-page-box">
+        <span class="join-page-icon" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.25 1.75h5l2.5 2.5v10h-7.5z"/><path d="M9.25 1.75v2.5h2.5M6.25 8h3.5M6.25 10.75h3.5"/></svg>
+        </span>
+        <span class="join-page-text">
+            <span class="join-page-title" th:text="${join.title}">페이지 제목</span>
+            <span class="join-page-owner"><span th:text="${join.ownerName}">주인</span>님의 페이지 · 하위 페이지 포함</span>
+        </span>
+    </div>
+
+    <div class="alert alert-error" th:if="${error}" th:text="${error}">오류</div>
+
+    <th:block th:if="${join.state == 'PENDING'}">
+        <div class="alert alert-info join-sent">요청을 보냈습니다. 주인이 승인하면 사이드바 '공유받은 페이지'에 나타납니다.</div>
+        <a class="btn btn-primary join-btn" href="/" th:href="@{/}">내 노트로 가기</a>
+    </th:block>
+
+    <th:block th:unless="${join.state == 'PENDING'}">
+        <p class="muted join-desc"><span th:text="${join.ownerName}">주인</span>님이 승인하면 이 페이지와 하위 페이지를 함께 볼 수 있습니다. 편집할 수 있는지는 주인이 정합니다.</p>
+        <form method="post" th:action="@{/join/{t}(t=${token})}">
+            <button type="submit" class="btn btn-primary join-btn">참여 요청 보내기</button>
+        </form>
+        <p class="join-foot"><a href="/" th:href="@{/}">내 노트로 돌아가기</a></p>
+    </th:block>
+</main>
+</body>
+</html>
