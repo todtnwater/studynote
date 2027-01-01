@@ -26,7 +26,7 @@
 flowchart LR
     B[브라우저] -->|5분 조각 업로드| S[Spring Boot 서버]
     S --- D[(MySQL 8)]
-    W[GPU 노트북<br/>Python 워커] -->|작업 요청| S
+    W[Python 워커<br/>받아쓰기 CPU · 요약 GPU] -->|작업 요청| S
     S -->|음성 조각| W
     W -->|받아쓰기·요약 결과| S
     B -.->|녹음 중 소리| S
@@ -42,8 +42,8 @@ flowchart LR
 **워커가 일하다 꺼지면?**
 작업을 가져갈 때 `FOR UPDATE SKIP LOCKED`로 잠가서 두 워커가 같은 작업을 집지 않습니다. 워커는 60초마다 살아 있다고 알리고, 15분 동안 소식이 없으면 서버가 그 작업을 다시 내줍니다.
 
-**GPU 메모리가 잠깐 부족하면?**
-바로 다시 시도하면 몇 초 만에 재시도 횟수를 다 써 버립니다. 그래서 실패할수록 1분, 4분으로 간격을 늘려 다시 시도합니다(최대 3번).
+**8GB GPU 한 대로 받아쓰기와 요약을 같이 하려면?**
+처음에는 Whisper(받아쓰기)와 LLM(요약)이 GPU를 나눠 쓰다가 메모리 부족으로 작업이 실패했습니다. 그래서 받아쓰기를 CPU에서 도는 TinyASR로 옮기고, GPU는 요약에만 쓰도록 나눴습니다. 잠깐 생긴 오류로 재시도 횟수를 다 써 버리지 않게, 실패할수록 1분, 4분으로 간격도 늘립니다(최대 3번).
 
 **5분 경계에서 말이 잘리면?**
 조각을 10초씩 겹쳐 녹음하고, 겹친 부분은 한쪽만 남깁니다. 정식 받아쓰기에서 빠진 문장은 실시간 자막과 비교해 채웁니다.
@@ -54,7 +54,7 @@ flowchart LR
 **인터넷이 끊기면?**
 올리지 못한 조각은 브라우저에 저장했다가 다시 올립니다.
 
-2027년 1월 1일 기준으로 음성 조각 2,677개를 처리했고, 최종 실패는 8개(약 0.3%)입니다. 모두 GPU 메모리 부족이 원인이었습니다.
+2027년 1월 1일 기준으로 음성 조각 2,677개를 처리했고, 최종 실패는 8개(약 0.3%)입니다. 모두 받아쓰기를 GPU로 하던 때의 메모리 부족이 원인이었습니다.
 
 ## 사용 기술
 
@@ -63,9 +63,9 @@ flowchart LR
 | 서버 | Java 17, Spring Boot 3.3, Spring Security, JPA, Thymeleaf |
 | DB | MySQL 8 (ngram 전문 검색) |
 | 화면 | 바닐라 JavaScript, Toast UI Editor |
-| 받아쓰기 | [TinyASR](https://github.com/dkaraush/tinyasr)(CPU), faster-whisper(GPU) |
-| 번역 | [TinyTranslate](https://github.com/dkaraush/tinytranslate)(CPU) |
-| 요약 | Ollama 또는 OpenAI 호환 로컬 LLM 서버 |
+| 받아쓰기 | [TinyASR](https://github.com/dkaraush/tinyasr) (CPU) |
+| 번역 | [TinyTranslate](https://github.com/dkaraush/tinytranslate) (CPU) |
+| 요약 | 로컬 LLM (GPU). OpenAI 호환 서버 또는 Ollama |
 | 운영 | Ubuntu, systemd, Cloudflare Tunnel, Tailscale |
 
 ## 설치
@@ -120,7 +120,7 @@ cp .env.example .env
 
 자세한 설치 방법은 [worker/README.md](worker/README.md)에 있습니다.
 
-기본 설정은 TinyASR로 받아쓰기 때문에 `~/tinyasr`에 TinyASR을 빌드해 두어야 합니다. TinyASR 없이 Whisper만 쓰려면 `.env`에 `TINYASR_ENABLED=0`을 넣으세요.
+기본 설정은 TinyASR로 받아쓰기 때문에 `~/tinyasr`에 TinyASR을 빌드해 두어야 합니다. TinyASR 대신 faster-whisper를 GPU로 쓰려면 `.env`에 `TINYASR_ENABLED=0`을 넣으세요.
 
 실시간 자막을 쓰려면 TinyASR을 준비한 뒤 `worker/live_server.py`를 실행하고, 그 주소를 서버의 `STUDYNOTE_LIVE_URL`에 넣습니다. 번역까지 쓰려면 `~/tinytranslate`에 TinyTranslate도 필요합니다.
 

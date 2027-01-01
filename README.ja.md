@@ -26,7 +26,7 @@ Notionで授業を整理する中で長時間の録音が扱いにくかった�
 flowchart LR
     B[ブラウザ] -->|5分単位でアップロード| S[Spring Boot サーバー]
     S --- D[(MySQL 8)]
-    W[GPUノートPC<br/>Python ワーカー] -->|ジョブを要求| S
+    W[Python ワーカー<br/>文字起こし CPU・要約 GPU] -->|ジョブを要求| S
     S -->|音声データ| W
     W -->|文字起こし・要約の結果| S
     B -.->|録音中の音声| S
@@ -42,8 +42,8 @@ flowchart LR
 **ワーカーが処理中に停止したら？**
 ジョブの取得時に `FOR UPDATE SKIP LOCKED` でロックし、2台のワーカーが同じジョブを取らないようにしています。ワーカーは60秒ごとに生存を通知し、15分間通知がなければサーバーがそのジョブを再度割り当てます。
 
-**GPUメモリが一時的に不足したら？**
-すぐに再試行すると、数秒で再試行回数を使い切ってしまいます。そのため、失敗するたびに1分、4分と間隔を広げて再試行します（最大3回）。
+**8GBのGPU1台で文字起こしと要約を両立するには？**
+当初はWhisper（文字起こし）とLLM（要約）がGPUを共有しており、メモリ不足でジョブが失敗していました。そこで文字起こしをCPUで動くTinyASRに移し、GPUは要約専用にしました。また、一時的なエラーで再試行回数を使い切らないよう、失敗するたびに1分、4分と間隔を広げて再試行します（最大3回）。
 
 **5分の境目で発話が途切れたら？**
 音声を10秒ずつ重ねて録音し、重複部分は片方だけを残します。正式な文字起こしから抜けた文は、リアルタイム字幕と照合して補います。
@@ -54,7 +54,7 @@ flowchart LR
 **ネットワークが切れたら？**
 アップロードできなかった音声はブラウザに保存し、後から再送します。
 
-2027年1月1日時点で2,677個の音声データを処理し、最終的な失敗は8個（約0.3%）です。原因はすべてGPUメモリ不足でした。
+2027年1月1日時点で2,677個の音声データを処理し、最終的な失敗は8個（約0.3%）です。原因はすべて、文字起こしをGPUで行っていた時期のメモリ不足でした。
 
 ## 使用技術
 
@@ -63,9 +63,9 @@ flowchart LR
 | サーバー | Java 17、Spring Boot 3.3、Spring Security、JPA、Thymeleaf |
 | DB | MySQL 8（ngram全文検索） |
 | 画面 | Vanilla JavaScript、Toast UI Editor |
-| 文字起こし | [TinyASR](https://github.com/dkaraush/tinyasr)（CPU）、faster-whisper（GPU） |
+| 文字起こし | [TinyASR](https://github.com/dkaraush/tinyasr)（CPU） |
 | 翻訳 | [TinyTranslate](https://github.com/dkaraush/tinytranslate)（CPU） |
-| 要約 | Ollama、またはOpenAI互換のローカルLLMサーバー |
+| 要約 | ローカルLLM（GPU）。OpenAI互換サーバーまたはOllama |
 | 運用 | Ubuntu、systemd、Cloudflare Tunnel、Tailscale |
 
 ## インストール
@@ -120,7 +120,7 @@ cp .env.example .env
 
 詳しい手順は [worker/README.md](worker/README.md)（韓国語）にあります。
 
-既定ではTinyASRで文字起こしを行うため、`~/tinyasr` にTinyASRをビルドしておく必要があります。Whisperだけを使う場合は、`.env` に `TINYASR_ENABLED=0` を設定してください。
+既定ではTinyASRで文字起こしを行うため、`~/tinyasr` にTinyASRをビルドしておく必要があります。TinyASRの代わりにfaster-whisperをGPUで使う場合は、`.env` に `TINYASR_ENABLED=0` を設定してください。
 
 リアルタイム字幕を使うには、TinyASRを用意したうえで `worker/live_server.py` を実行し、そのアドレスをサーバーの `STUDYNOTE_LIVE_URL` に設定します。翻訳も使う場合は、`~/tinytranslate` にTinyTranslateも必要です。
 
