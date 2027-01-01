@@ -40,3 +40,15 @@ dump*.sql
 .project
 .settings/
 .DS_Store
+*.before_*
+*.before_*/
+*_before_*
+*.bak
+*.orig
+*.tgz
+*.tar
+*.tar.gz
+*.zip
+*.key
+*.pem
+.env.*

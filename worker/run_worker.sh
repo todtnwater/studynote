@@ -28,7 +28,6 @@ fi
 CUDA_LIBS="$("$VENV_PY" - <<'PYEOF'
 import os
 paths = []
-# nvidia.*.lib 은 __init__.py 없는 네임스페이스 패키지라 __file__ 이 None 이다. __path__ 를 쓴다.
 for name in ("nvidia.cublas.lib", "nvidia.cudnn.lib"):
     try:
         mod = __import__(name, fromlist=["_"])

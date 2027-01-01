@@ -1,0 +1,217 @@
+/* 실시간 자막 창 (live-caption.js) */
+
+.live-caption {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(46vh, 420px);
+  border-radius: 8px;
+  background: var(--menu-bg);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+}
+
+.live-caption[hidden] {
+  display: none;
+}
+
+.live-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 8px 14px;
+  font-size: 13px;
+}
+
+.live-head strong {
+  flex: none;
+}
+
+.live-status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding-left: 6px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.live-status.warn {
+  color: var(--red);
+}
+
+.live-btn {
+  flex: none;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.live-btn:hover {
+  background: var(--hover);
+}
+
+.live-btn[hidden] {
+  display: none;
+}
+
+.live-body {
+  flex: 1;
+  min-height: 96px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 14px 14px;
+  font-size: 15px;
+  line-height: 1.65;
+  user-select: text;
+}
+
+.live-body[hidden] {
+  display: none;
+}
+
+.live-body p {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+
+.live-line {
+  margin: 0 -6px 2px;
+  padding: 1px 6px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.live-line:hover {
+  background: var(--hover);
+}
+
+.live-line p {
+  margin: 0;
+}
+
+.live-body .live-translation {
+  margin: 0 0 4px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.live-body .live-translation.waiting {
+  color: var(--muted);
+}
+
+.live-translation[hidden] {
+  display: none;
+}
+
+.live-langs {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 0 14px 10px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.live-langs[hidden] {
+  display: none;
+}
+
+.live-langs label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-langs select {
+  min-height: 28px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--menu-bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.live-body .live-partial {
+  margin: 0;
+  color: var(--muted);
+}
+
+.live-body .live-gap {
+  color: var(--amber);
+  font-size: 12px;
+}
+
+/* 자막을 껐을 때 남는 작은 아이콘 */
+.live-icon {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 24;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--menu-bg);
+  box-shadow: var(--shadow);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.live-icon:hover {
+  color: var(--ink);
+}
+
+.live-icon[hidden] {
+  display: none;
+}
+
+.live-icon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (max-width: 720px) {
+  .live-icon {
+    right: 12px;
+    bottom: 12px;
+  }
+
+  .live-caption {
+    right: 8px;
+    bottom: 8px;
+    width: calc(100vw - 16px);
+    max-height: 38vh;
+  }
+}
+
+@media print {
+  .live-caption,
+  .live-icon {
+    display: none;
+  }
+}

@@ -1,5 +1,8 @@
 // 전역 녹음기: 5분 조각 녹음(조각끼리 10초 겹침), IndexedDB 업로드 큐(지수 백오프), 사이드바 미니 표시줄
 import { api, ApiError, h, openDialog, toast, formatDuration, parseLocalIso, icon, canRecord, formatDateTime } from './api.js';
+// >>> live-caption
+import { startLiveCaption, stopLiveCaption } from './live-caption.js';
+// <<< live-caption
 
 const CHUNK_MS = 5 * 60 * 1000;
 // 다음 조각 녹음기를 이 시간만큼 먼저 켜서 경계에서 잘리는 말을 양쪽 조각에 모두 담는다.
@@ -556,6 +559,9 @@ export async function startRecording({ pageId = null, mode = 'MIC', language = '
     s.tickTimer = setInterval(() => tick(s), 1000);
     requestWakeLock(s);
     if (!resume) savePrefs({ mode, language });
+    // >>> live-caption
+    startLiveCaption({ recordingId: detail.id, stream: recordStream });
+    // <<< live-caption
     notify();
     window.dispatchEvent(new CustomEvent('studynote:recording-started', { detail: { id: detail.id, pageId: s.pageId } }));
     return detail;
@@ -753,6 +759,9 @@ export async function stopRecording(message) {
   s.stepTimer = null;
   notify();
 
+  // >>> live-caption
+  stopLiveCaption();
+  // <<< live-caption
   // 겹침 구간에서 미리 켠 다음 조각은 버리고, 현재 조각은 뒤 겹침 없이(tailMs = 0) 마지막 조각으로 끝낸다.
   discardNext(s);
   const cur = s.current;

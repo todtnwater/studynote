@@ -38,7 +38,7 @@ public class JobService {
         int leaseMinutes = props.job().leaseMinutes();
         for (int i = 0; i < MAX_CLAIM_ITERATIONS; i++) {
             LocalDateTime now = LocalDateTime.now();
-            Optional<Job> candidate = jobRepository.findNextClaimable(now.minusMinutes(leaseMinutes));
+            Optional<Job> candidate = jobRepository.findNextClaimable(now.minusMinutes(leaseMinutes), now);
             if (candidate.isEmpty()) {
                 return Optional.empty();
             }
@@ -87,8 +87,9 @@ public class JobService {
         String message = (error == null || error.isBlank()) ? "알 수 없는 오류" : error;
         if (retryable && job.getAttempts() < props.job().maxAttempts()) {
             job.markRetry(message, now);
-            log.warn("작업 {} ({} ref={}) 실패, 재시도 대기 (시도 {}): {}", job.getId(), job.getType(), job.getRefId(),
-                    job.getAttempts(), abbreviate(message));
+            long waitMinutes = (long) job.getAttempts() * job.getAttempts();
+            log.warn("작업 {} ({} ref={}) 실패, {}분 뒤 재시도 (시도 {}): {}", job.getId(), job.getType(), job.getRefId(),
+                    waitMinutes, job.getAttempts(), abbreviate(message));
         } else {
             job.markFailed(message, now);
             failTarget(job, message);

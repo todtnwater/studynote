@@ -34,6 +34,11 @@ public class SchemaUpgrade implements InitializingBean {
         // 관리자가 허락한 일반 사용자만 녹음 가능 (관리자는 항상 가능). 기존 계정은 0 = 녹음 불가
         addColumnIfMissing("users", "can_record",
                 "ALTER TABLE users ADD COLUMN can_record TINYINT(1) NOT NULL DEFAULT 0 AFTER must_change_password");
+        // >>> v2
+        // 마지막 로그인 시각 (시각만, IP·기기는 저장하지 않음)
+        addColumnIfMissing("users", "last_login_at",
+                "ALTER TABLE users ADD COLUMN last_login_at DATETIME NULL AFTER can_record");
+        // <<< v2
         addColumnIfMissing("job", "started_at",
                 "ALTER TABLE job ADD COLUMN started_at DATETIME NULL AFTER locked_at");
         // 팀 공유: 동시 편집 감지(version)와 만든 사람(created_by). 기존 페이지는 version 0, created_by NULL

@@ -27,10 +27,14 @@ export function renderAdmin(root) {
   setTopbar(breadcrumbs([{ label: '사용자 관리' }]), null);
 
   const listHost = h('div', {}, h('p', { class: 'muted', text: '불러오는 중…' }));
+  const failedHost = h('div', {}, h('p', { class: 'muted', text: '불러오는 중…' }));
   root.appendChild(h('div', { class: 'content admin-view' },
     h('h1', { class: 'view-title', text: '사용자 관리' }),
     h('p', { class: 'lead', text: '가입 신청을 승인해야 로그인할 수 있습니다. 승인된 사용자는 각자 자기 페이지만 봅니다. 녹음은 "녹음 허용"을 켠 사용자만 할 수 있고, 하루 10시간까지입니다. 받아쓰기·요약은 관리자 녹음이 항상 먼저 처리됩니다.' }),
-    listHost));
+    listHost,
+    h('h2', { class: 'view-title', text: '받아쓰기 실패 조각' }),
+    h('p', { class: 'lead', text: '받아쓰기에 실패한 5분 조각입니다. 음성이 남아 있으면 "다시 받아쓰기"로 대기열에 다시 넣을 수 있습니다. 요약이 이미 끝난 녹음은 이 조각이 끝나면 요약을 새로 만듭니다.' }),
+    failedHost));
 
   async function act(button, fn, doneMessage) {
     button.disabled = true;
@@ -155,6 +159,9 @@ export function renderAdmin(root) {
       h('td', {}, recordCell(u)),
       h('td', { class: 'num hide-mobile', text: String(u.pageCount) }),
       h('td', { class: 'hide-mobile admin-sub', text: formatDateTime(u.createdAt) }),
+      // >>> v2
+      h('td', { class: 'admin-sub', text: formatDateTime(u.lastLoginAt) || '—' }),
+      // <<< v2
       h('td', {}, h('div', { class: 'admin-actions' }, actionButtons(u))));
   }
 
@@ -162,6 +169,10 @@ export function renderAdmin(root) {
     let users;
     try {
       users = await get('/api/admin/users');
+      // >>> v2
+      const logins = await get('/api/admin/last-logins').catch(() => ({}));
+      for (const u of users) u.lastLoginAt = logins[u.id] || '';
+      // <<< v2
     } catch (e) {
       if (disposed) return;
       listHost.replaceChildren(h('div', { class: 'alert alert-error', text: `사용자 목록을 불러오지 못했습니다: ${e.message}` }));
@@ -177,11 +188,75 @@ export function renderAdmin(root) {
         h('th', { text: '녹음' }),
         h('th', { class: 'num hide-mobile', text: '페이지' }),
         h('th', { class: 'hide-mobile', text: '가입일' }),
+        // >>> v2
+        h('th', { text: '마지막 로그인' }),
+        // <<< v2
         h('th', {}))),
       h('tbody', {}, users.map(row))));
   }
 
+  function formatOffset(ms) {
+    const total = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    const hh = String(Math.floor(total / 3600)).padStart(2, '0');
+    const mm = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+    const ss = String(total % 60).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  function failedRow(c) {
+    let action;
+    if (c.hasAudio) {
+      action = h('button', { type: 'button', class: 'btn btn-small btn-primary', text: '다시 받아쓰기' });
+      action.addEventListener('click', async () => {
+        action.disabled = true;
+        try {
+          await post(`/api/admin/chunks/${c.chunkId}/retry`, {});
+          toast(`${c.recordingTitle} ${formatOffset(c.offsetMs)} 조각을 다시 받아쓰기 대기열에 넣었습니다`, 'info');
+          await loadFailed();
+        } catch (e) {
+          toast(e.message, 'error');
+          action.disabled = false;
+        }
+      });
+    } else {
+      action = h('span', { class: 'admin-sub', text: '음성 없음' });
+    }
+    return h('tr', {},
+      h('td', {},
+        h('div', { text: c.recordingTitle || `녹음 ${c.recordingId}` }),
+        h('div', { class: 'admin-sub', text: `녹음 ${c.recordingId} · 조각 #${c.seq}` })),
+      h('td', { class: 'num', text: formatOffset(c.offsetMs) }),
+      h('td', { class: 'hide-mobile admin-sub', text: c.lastError || '' }),
+      h('td', { class: 'hide-mobile admin-sub', text: formatDateTime(c.createdAt) }),
+      h('td', {}, h('div', { class: 'admin-actions' }, [action])));
+  }
+
+  async function loadFailed() {
+    let chunks;
+    try {
+      chunks = await get('/api/admin/chunks/failed');
+    } catch (e) {
+      if (disposed) return;
+      failedHost.replaceChildren(h('div', { class: 'alert alert-error', text: `실패 조각 목록을 불러오지 못했습니다: ${e.message}` }));
+      return;
+    }
+    if (disposed) return;
+    if (!chunks.length) {
+      failedHost.replaceChildren(h('p', { class: 'muted', text: '실패한 조각이 없습니다.' }));
+      return;
+    }
+    failedHost.replaceChildren(h('table', { class: 'admin-table' },
+      h('thead', {}, h('tr', {},
+        h('th', { text: '녹음' }),
+        h('th', { class: 'num', text: '위치' }),
+        h('th', { class: 'hide-mobile', text: '마지막 오류' }),
+        h('th', { class: 'hide-mobile', text: '올라온 시각' }),
+        h('th', {}))),
+      h('tbody', {}, chunks.map(failedRow))));
+  }
+
   load();
+  loadFailed();
 
   return {
     cleanup() {

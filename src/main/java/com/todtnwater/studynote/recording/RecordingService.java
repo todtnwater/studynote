@@ -462,11 +462,40 @@ public class RecordingService {
         }
         RecordingChunk chunk = chunkOpt.get();
         chunk.setStatus(RecordingChunk.STATUS_FAILED);
-        String audioPath = chunk.getAudioPath();
-        chunk.setAudioPath(null);
-        deleteFileAfterCommit(audioPath);
-        log.warn("조각 받아쓰기 실패: chunk={}, recording={}, seq={}", chunk.getId(), chunk.getRecordingId(), chunk.getSeq());
+        // 음성 파일은 지우지 않는다. 관리자가 '다시 받아쓰기'로 되살릴 수 있게 남겨 둔다 (녹음을 지우면 같이 지워진다)
+        log.warn("조각 받아쓰기 실패(음성 보관): chunk={}, recording={}, seq={}", chunk.getId(), chunk.getRecordingId(), chunk.getSeq());
         checkReadyForSummary(chunk.getRecordingId());
+    }
+
+    /**
+     * 관리자용: 받아쓰기에 실패한 조각을 다시 대기열에 넣는다.
+     * 녹음이 이미 요약까지 끝났으면(DONE/FAILED) ENDED로 되돌려, 이 조각이 끝나는 대로 받아쓰기를 다시 조립하고 요약을 새로 만든다.
+     */
+    @Transactional
+    public void retryFailedChunk(Long chunkId) {
+        RecordingChunk chunk = chunkRepository.findById(chunkId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "음성 조각을 찾을 수 없습니다"));
+        if (!RecordingChunk.STATUS_FAILED.equals(chunk.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "받아쓰기에 실패한 조각만 다시 받아쓸 수 있습니다");
+        }
+        String audioPath = chunk.getAudioPath();
+        if (audioPath == null || !Files.isRegularFile(storageService.resolve(audioPath))) {
+            throw new ApiException(HttpStatus.GONE, "이 조각의 음성 파일이 남아 있지 않아 다시 받아쓸 수 없습니다");
+        }
+        Recording recording = recordingRepository.findByIdForUpdate(chunk.getRecordingId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "녹음을 찾을 수 없습니다"));
+        String status = recording.getStatus();
+        if (Recording.STATUS_SUMMARIZING.equals(status)) {
+            throw new ApiException(HttpStatus.CONFLICT, "요약 중인 녹음입니다. 요약이 끝난 뒤 다시 시도하세요");
+        }
+        if (Recording.STATUS_DONE.equals(status) || Recording.STATUS_FAILED.equals(status)) {
+            recording.setStatus(Recording.STATUS_ENDED);
+            recording.setError(null);
+        }
+        chunk.setStatus(RecordingChunk.STATUS_PENDING);
+        chunk.setText(null);
+        jobRepository.save(Job.transcribe(chunk.getId(), ownerIsAdmin(recording.getUserId())));
+        log.info("조각 다시 받아쓰기 등록: chunk={}, recording={}, seq={}", chunk.getId(), recording.getId(), chunk.getSeq());
     }
 
     @Transactional

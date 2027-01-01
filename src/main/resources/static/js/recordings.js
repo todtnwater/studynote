@@ -4,6 +4,9 @@ import {
   icon, iconButton, openMenu, setTopbar, breadcrumbs, fillBreadcrumbs,
 } from './api.js';
 import { openRecorderDialog, getActiveRecordingId, stopRecording, fetchInterrupted, resumeRecording } from './recorder.js';
+// >>> v2
+import { watchLiveText } from './live-transcript.js';
+// <<< v2
 import { flattenTree, getNode } from './tree.js';
 
 const POLL_MS = 10000;
@@ -719,6 +722,9 @@ export function renderRecordingDetail(id, root) {
     }
   }
 
+  // >>> v2
+  const stopLiveText = watchLiveText(id, () => ({ data, content }));
+  // <<< v2
   const onRecorderEvent = (e) => {
     if (e.detail && e.detail.id === id && data) {
       renderMeta();
@@ -731,6 +737,9 @@ export function renderRecordingDetail(id, root) {
 
   return {
     async cleanup() {
+      // >>> v2
+      stopLiveText();
+      // <<< v2
       disposed = true;
       clearTimeout(pollTimer);
       window.removeEventListener('studynote:recording-stopped', onRecorderEvent);

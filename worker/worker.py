@@ -1,11 +1,15 @@
 """StudyNote 받아쓰기·요약 워커.
 
 서버(Spring Boot)의 워커 API에서 job을 하나씩 가져와
-TRANSCRIBE(faster-whisper)와 SUMMARIZE(Ollama 계층 요약)를 처리한다.
+TRANSCRIBE(faster-whisper)와 SUMMARIZE(LLM 요약)를 처리한다.
+
+요약 LLM은 두 가지 중 하나를 쓴다 (.env의 LLM_BACKEND):
+    ollama : Ollama (기본값, 예전 방식 — 16K 컨텍스트라 녹음을 구간별로 나눠 계층 요약)
+    openai : llama.cpp llama-server 같은 OpenAI 호환 서버 (Qwen4-35B-A3B 등, 긴 컨텍스트로 한 번에 요약)
 
 사용법:
     python worker.py              # 워커 실행
-    python worker.py --self-test  # 서버·Whisper·Ollama 점검
+    python worker.py --self-test  # 서버·Whisper·LLM 점검
 """
 
 from __future__ import annotations
@@ -31,6 +35,11 @@ from typing import Any, Callable, Optional
 
 import requests
 from dotenv import load_dotenv
+# >>> tinyasr
+import caption_merge
+import term_fix
+import tinyasr_engine
+# <<< tinyasr
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -58,7 +67,58 @@ def summary_verify_enabled() -> bool:
     return os.getenv("SUMMARY_VERIFY", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
+def min_summary_chars() -> int:
+    """이보다 받아쓴 글자가 적으면 요약하지 않는다 (지어내기 방지)."""
+    try:
+        return int(os.getenv("SUMMARY_MIN_CHARS", "300"))
+    except ValueError:
+        return 300
+
+
 REPORT_RETRY_LIMIT = 10
+
+# 받아쓰기 중 GPU 메모리 부족(CUDA OOM)이 나면 서버에 바로 실패를 보고하지 않고,
+# Whisper를 내려놓고 잠깐 기다렸다가 같은 조각을 다시 받아쓴다 (다른 프로그램이 GPU를 잠깐 쓰고 있는 경우 대비).
+OOM_LOCAL_RETRIES = 10
+OOM_LOCAL_WAIT_SEC = 60
+
+# OpenAI 호환 LLM(llama-server)용 기본값. .env로 바꿀 수 있다.
+LLM_TIMEOUT = 1800
+# 한국어 원문일 때 중국어 한자가 섞여 나오지 않게 막는 문법. 원문에 한자·가나가 있으면(일본어 수업 등) 쓰지 않는다.
+NO_HAN_GRAMMAR = r"root ::= [^\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]*"
+_HAN_OR_KANA_RE = re.compile(r"[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]")
+_HANGUL_RE = re.compile(r"[가-힣]")
+_HAN_ONLY_RE = re.compile(r"[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]")
+_SOURCE_BLOCK_RE = re.compile(r"--- 받아쓰기 원문 시작 ---(.*?)--- 받아쓰기 원문 끝 ---", re.DOTALL)
+
+
+def has_real_japanese(text: str) -> bool:
+    """한자·가나가 50자 이상이고, 한글+한자+가나 중 3% 이상이면 일본어가 실제로 섞인 녹음으로 본다."""
+    cjk = len(_HAN_OR_KANA_RE.findall(text))
+    if cjk < 50:
+        return False
+    hangul = len(_HANGUL_RE.findall(text))
+    return cjk / max(1, cjk + hangul) >= 0.03
+
+
+def build_han_grammar(prompt: str, enabled: bool) -> tuple[Optional[str], str]:
+    """요청에 붙일 한자 제한 문법과 로그용 설명.
+
+    - 한국어 녹음: 한자와 한자 문장부호를 전부 막는다.
+    - 일본어가 섞인 녹음: 받아쓰기 원문에 나온 한자만 쓸 수 있게 한다.
+      원문에 없는 한자(중국어 간체자·중국어 문장)는 쓸 수 없다. 가나는 그대로 쓸 수 있다.
+    """
+    if not enabled:
+        return None, "끔"
+    match = _SOURCE_BLOCK_RE.search(prompt)
+    source = match.group(1) if match else prompt
+    if not has_real_japanese(source):
+        return NO_HAN_GRAMMAR, "전체"
+    allowed = "".join(sorted(set(_HAN_ONLY_RE.findall(source))))
+    if not allowed:
+        return r"root ::= [^\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]*", "원문한자 0자"
+    grammar = r"root ::= ( [^\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF] | [" + allowed + r"] )*"
+    return grammar, f"원문한자 {len(allowed)}자만"
 
 FAILED_CHUNK_MARKER = "[이 구간 받아쓰기 실패]"
 SILENT_CHUNK_MARKER = "(말소리 없음)"
@@ -89,6 +149,19 @@ class Config:
     summary_group_chunks: int
     tmp_dir: Path
     whisper_hotwords: Optional[str] = None
+    llm_backend: str = "ollama"
+    llm_url: str = "http://127.0.0.1:8081"
+    llm_model: str = "qwen4"
+    llm_api_key: Optional[str] = None
+    llm_max_input_chars: int = 80000
+    llm_max_verify_chars: int = 90000
+    llm_max_tokens: int = 6144
+    llm_temperature: float = 0.7
+    llm_block_han: bool = True
+
+    @property
+    def model_label(self) -> str:
+        return self.llm_model if self.llm_backend == "openai" else self.ollama_model
 
 
 def _env_int(name: str, default: int, minimum: int) -> int:
@@ -135,6 +208,15 @@ def load_config() -> Config:
         summary_group_chunks=_env_int("SUMMARY_GROUP_CHUNKS", 4, 1),
         tmp_dir=tmp_dir,
         whisper_hotwords=os.getenv("WHISPER_HOTWORDS", "").strip() or None,
+        llm_backend=(os.getenv("LLM_BACKEND", "").strip().lower() or "ollama"),
+        llm_url=(os.getenv("LLM_URL", "").strip() or "http://127.0.0.1:8081").rstrip("/"),
+        llm_model=os.getenv("LLM_MODEL", "").strip() or "qwen4",
+        llm_api_key=os.getenv("LLM_API_KEY", "").strip() or None,
+        llm_max_input_chars=_env_int("LLM_MAX_INPUT_CHARS", 80000, 5000),
+        llm_max_verify_chars=_env_int("LLM_MAX_VERIFY_CHARS", 90000, 5000),
+        llm_max_tokens=_env_int("LLM_MAX_TOKENS", 6144, 512),
+        llm_temperature=_env_float("LLM_TEMPERATURE", 0.7, 0.0),
+        llm_block_han=os.getenv("LLM_BLOCK_HAN", "1").strip().lower() not in ("0", "false", "no", "off"),
     )
 
 
@@ -291,7 +373,7 @@ class ServerClient:
         )
 
     def info(self) -> dict:
-        data = {"whisperModel": self.cfg.whisper_model, "ollamaModel": self.cfg.ollama_model}
+        data = {"whisperModel": self.cfg.whisper_model, "ollamaModel": self.cfg.model_label}
         data.update(gpu_info())
         return data
 
@@ -534,10 +616,39 @@ _HALLUCINATION_RE = re.compile(
 )
 
 
+# 숫자만 길게 이어지는 줄 ("36, 37, 38, 39, …")을 찾기 위한 패턴
+_NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
+_NUMBER_SEPARATORS_RE = re.compile(r"[\d.,:%\-~()/\s]")
+# 글자(한글·영문·가나·한자)가 하나도 없는 줄 ("↘↗↗↘…" 같은 기호 줄)
+_LETTER_RE = re.compile(r"[A-Za-z\uAC00-\uD7A3\u3040-\u30FF\u4E00-\u9FFF]")
+
+
+def is_number_run(text: str) -> bool:
+    """숫자가 10개 이상 이어지고 줄의 대부분이 숫자면 True. Whisper가 조용한 구간에서 숫자를 끝없이 세는 환각.
+
+    "0.7, 0.74, 0.8"처럼 짧게 숫자를 말한 줄은 살린다.
+    """
+    numbers = _NUMBER_RE.findall(text)
+    if len(numbers) < 10:
+        return False
+    # 숫자·구분기호를 뺀 나머지 글자가 숫자 개수의 4분의 1 이하면 숫자 나열로 본다
+    rest = _NUMBER_SEPARATORS_RE.sub("", text)
+    return len(rest) <= len(numbers) * 0.25
+
+
+def is_symbol_only(text: str) -> bool:
+    """글자 없이 기호만 10자 이상 이어진 줄이면 True."""
+    compact = "".join(text.split())
+    return len(compact) >= 10 and not _LETTER_RE.search(compact) and not any(ch.isdigit() for ch in compact)
+
+
 def is_hallucinated_segment(text: str, avg_logprob: float, no_speech_prob: float, compression_ratio: float) -> bool:
     """받아쓰기 결과 한 줄이 실제 말이 아니라 Whisper가 지어낸 것으로 보이면 True."""
     stripped = text.strip()
     if not stripped:
+        return True
+    # 숫자만 끝없이 세는 줄, 기호만 이어지는 줄
+    if is_number_run(stripped) or is_symbol_only(stripped):
         return True
     # 말소리 없음 확률이 높은데 자신도 없는 줄
     if no_speech_prob > 0.6 and avg_logprob < -0.8:
@@ -594,6 +705,13 @@ def transcribe_audio(
     lead_s: float = 0.0,
     tail_s: float = 0.0,
 ) -> tuple[str, Optional[str]]:
+    # >>> tinyasr
+    tiny_result = tinyasr_engine.try_transcribe(
+        audio, language, should_abort, JobAbandoned, SILENT_CHUNK_MARKER, hotwords, lead_s, tail_s
+    )
+    if tiny_result is not None:
+        return tiny_result
+    # <<< tinyasr
     model = whisper.get()
     # 겹치는 조각: 앞 겹침(lead_s)·뒤 겹침(tail_s)의 절반 지점에서 자른다.
     # 단어 시작 시각 t가 [lead_s/2, 길이 - tail_s/2) 안에 있는 단어만 남긴다 (0이면 그쪽은 자르지 않음).
@@ -731,6 +849,7 @@ SYSTEM_PROMPT = (
     "원문에 없는 내용을 지어내지 마세요. 원문에 없는 조언·평가·전망을 덧붙이지 마세요. "
     "사람·회사·제품·게임 이름, 숫자, 날짜, 인상적인 표현과 별명은 원문 그대로 살리세요. "
     "한국어로만 쓰세요. 원문이 한국어인데 영어·일본어 단어로 바꿔 쓰지 마세요(원문에서 그 말로 말한 용어·코드는 그대로 둠). "
+    "중국어 문장이나 중국어 간체자는 절대 쓰지 마세요. 일본어 녹음이라도 일본어 표현은 원문에 나온 그대로만 옮기세요. "
     "결과는 마크다운만 출력하고 인사말이나 설명 문장은 쓰지 마세요."
 )
 
@@ -957,6 +1076,83 @@ class OllamaClient:
             log.warning("Ollama 모델 내리기 실패(무시): %s", e)
 
 
+class OpenAICompatClient:
+    """llama.cpp llama-server 같은 OpenAI 호환 /v1/chat/completions 서버.
+
+    서버가 모델을 GPU에 계속 올려두는 방식이라 unload는 하지 않는다 (VRAM을 고정으로 잡고 있어 Whisper와 겹쳐도 예측 가능).
+    """
+
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+        self.max_input_chars = cfg.llm_max_input_chars
+        self.max_verify_chars = cfg.llm_max_verify_chars
+
+    def _headers(self) -> dict:
+        headers = {"Content-Type": "application/json"}
+        if self.cfg.llm_api_key:
+            headers["Authorization"] = f"Bearer {self.cfg.llm_api_key}"
+        return headers
+
+    def chat(self, user_prompt: str, should_abort: Callable[[], bool]) -> str:
+        if should_abort():
+            raise JobAbandoned("요약 중단")
+        body: dict = {
+            "model": self.cfg.llm_model,
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": user_prompt},
+            ],
+            "stream": False,
+            "max_tokens": self.cfg.llm_max_tokens,
+            "temperature": self.cfg.llm_temperature,
+            "top_p": 0.8,
+            "top_k": 20,
+            "min_p": 0.0,
+            "presence_penalty": 1.5,
+        }
+        # 한국어 녹음이면 한자를 전부 막고, 일본어가 섞인 녹음이면 받아쓰기 원문에 나온 한자만 허용한다.
+        grammar, han_mode = build_han_grammar(user_prompt, self.cfg.llm_block_han)
+        if grammar:
+            body["grammar"] = grammar
+        started = time.monotonic()
+        try:
+            resp = requests.post(
+                f"{self.cfg.llm_url}/v1/chat/completions", json=body, headers=self._headers(), timeout=LLM_TIMEOUT
+            )
+        except (requests.ConnectionError, requests.Timeout) as e:
+            raise JobError(f"LLM 서버 연결 실패({self.cfg.llm_url}): {e}", retryable=True) from e
+        if resp.status_code != 200:
+            raise JobError(f"LLM 서버 오류 HTTP {resp.status_code}: {_short(resp.text)}", retryable=True)
+        try:
+            data = resp.json()
+            choice = data["choices"][0]
+            content = choice["message"]["content"] or ""
+        except (ValueError, KeyError, TypeError, IndexError) as e:
+            raise JobError(f"LLM 응답 형식 오류: {_short(resp.text)}", retryable=True) from e
+        usage = data.get("usage") or {}
+        content = clean_model_output(content)
+        log.info(
+            "LLM 응답 %d자 (%.1f초, 입력 %s토큰, 출력 %s토큰, 종료=%s, 한자차단=%s)",
+            len(content), time.monotonic() - started,
+            usage.get("prompt_tokens"), usage.get("completion_tokens"), choice.get("finish_reason"), han_mode,
+        )
+        if choice.get("finish_reason") == "length":
+            log.warning("LLM 출력이 상한(%d토큰)에서 잘렸습니다. LLM_MAX_TOKENS를 늘리세요.", self.cfg.llm_max_tokens)
+        if not content:
+            raise JobError("LLM이 빈 응답을 돌려줬습니다", retryable=True)
+        return content
+
+    def unload(self) -> None:
+        """llama-server는 모델을 계속 올려두므로 할 일이 없다."""
+        return
+
+
+def make_llm(cfg: Config) -> Any:
+    if cfg.llm_backend == "openai":
+        return OpenAICompatClient(cfg)
+    return OllamaClient(cfg)
+
+
 def verify_note(
     ollama: OllamaClient,
     note: str,
@@ -968,7 +1164,7 @@ def verify_note(
     """검증 단계. 결과가 망가졌으면(형식이 깨지거나 지나치게 짧아지면) 원래 정리를 그대로 쓴다."""
     if not summary_verify_enabled() or not note.strip():
         return note
-    if len(note) + len(source) > MAX_VERIFY_CHARS:
+    if len(note) + len(source) > getattr(ollama, "max_verify_chars", MAX_VERIFY_CHARS):
         log.info("검증 건너뜀: 정리+근거가 %d자로 너무 김", len(note) + len(source))
         return note
     checked = clean_model_output(ollama.chat(build_verify_prompt(note, source, source_kind), should_abort))
@@ -1009,7 +1205,21 @@ def _summarize_chunks(
     if not any(chunk_has_content(c) for c in chunks):
         return EMPTY_SUMMARY
 
-    groups = group_chunks(chunks, group_size)
+    # 받아쓴 말이 너무 적으면 LLM에 맡기지 않는다. 한두 문장만 주면 회의·일정·액션 아이템을 통째로 지어낸다.
+    spoken = sum(len((c.get("text") or "").strip()) for c in chunks if chunk_has_content(c))
+    if spoken < min_summary_chars():
+        log.info("요약 건너뜀: 받아쓴 내용이 %d자뿐 (기준 %d자)", spoken, min_summary_chars())
+        return (
+            "### 개요\n"
+            f"- 받아쓴 내용이 {spoken}자뿐이라 요약을 만들지 않았습니다. 아래 받아쓰기 전문을 확인하세요.\n"
+            "- 녹음이 생각보다 일찍 멈췄다면 마이크 권한이나 녹음하던 탭이 닫혔는지 확인하세요."
+        )
+
+    # 긴 컨텍스트 LLM(openai 백엔드)은 원문이 한도 안이면 묶음 하나로 한 번에 요약한다
+    max_group_chars = getattr(ollama, "max_input_chars", MAX_GROUP_CHARS)
+    if max_group_chars > MAX_GROUP_CHARS:
+        group_size = max(group_size, 100000)
+    groups = group_chunks(chunks, group_size, max_group_chars)
     if not groups:
         return EMPTY_SUMMARY
 
@@ -1026,9 +1236,10 @@ def _summarize_chunks(
         source = "\n\n".join(render_chunk(c) for c in group)
         partials.append(verify_note(ollama, partial, source, "받아쓰기 원문", should_abort, is_final=False))
 
+    max_merge_chars = getattr(ollama, "max_input_chars", MAX_MERGE_CHARS)
     level = 1
-    while sum(len(p) for p in partials) > MAX_MERGE_CHARS and len(partials) > 1:
-        batches = batch_partials(partials, MAX_MERGE_CHARS)
+    while sum(len(p) for p in partials) > max_merge_chars and len(partials) > 1:
+        batches = batch_partials(partials, max_merge_chars)
         log.info("중간 병합 단계 %d: 부분 요약 %d개 → %d개", level, len(partials), len(batches))
         new_partials: list[str] = []
         for items in batches:
@@ -1095,18 +1306,19 @@ class Worker:
         self.shutdown = shutdown
         self.client = ServerClient(cfg)
         self.whisper = WhisperHolder(cfg)
-        self.ollama = OllamaClient(cfg)
+        self.ollama = make_llm(cfg)
 
     def run(self) -> None:
         log.info(
-            "워커 시작: id=%s, 서버=%s, Whisper=%s/%s/%s, Ollama=%s (%s)",
+            "워커 시작: id=%s, 서버=%s, Whisper=%s/%s/%s, LLM=%s %s (%s)",
             self.cfg.worker_id,
             self.cfg.server_url,
             self.cfg.whisper_model,
             self.cfg.whisper_device,
             self.cfg.whisper_compute_type,
-            self.cfg.ollama_model,
-            self.cfg.ollama_url,
+            self.cfg.llm_backend,
+            self.cfg.model_label,
+            self.cfg.llm_url if self.cfg.llm_backend == "openai" else self.cfg.ollama_url,
         )
         if not self.cfg.worker_key:
             log.error("WORKER_KEY가 비어 있습니다. .env를 확인하세요.")
@@ -1235,18 +1447,62 @@ class Worker:
             tail_s = _overlap_seconds(payload.get("tailMs"))
             if lead_s or tail_s:
                 log.info("겹침 구간: 앞 %.1f초, 뒤 %.1f초 (절반 지점에서 자름)", lead_s, tail_s)
-            text, detected = transcribe_audio(
-                self.whisper, audio, language, should_abort, self.cfg.whisper_hotwords, lead_s=lead_s, tail_s=tail_s
-            )
+            text, detected = self._transcribe_with_oom_wait(audio, language, should_abort, lead_s, tail_s)
         except BaseException:
             _remove_quietly(audio_path)
             raise
+        # >>> tinyasr
+        text = caption_merge.merge(text, payload, len(audio) / 16000, lead_s, tail_s, SILENT_CHUNK_MARKER)
+        # <<< tinyasr
         log.info("받아쓰기 결과 %d자, 감지 언어=%s", len(text), detected)
         return {"text": text, "detectedLanguage": detected}, audio_path
+
+    def _transcribe_with_oom_wait(
+        self,
+        audio: Any,
+        language: Optional[str],
+        should_abort: Callable[[], bool],
+        lead_s: float,
+        tail_s: float,
+    ) -> tuple[str, Optional[str]]:
+        """GPU 메모리 부족이면 Whisper를 내려놓고 기다렸다가 다시 받아쓴다. heartbeat가 계속 돌므로 job은 이 워커가 쥐고 있다."""
+        for attempt in range(1, OOM_LOCAL_RETRIES + 1):
+            try:
+                return transcribe_audio(
+                    self.whisper, audio, language, should_abort, self.cfg.whisper_hotwords, lead_s=lead_s, tail_s=tail_s
+                )
+            except JobAbandoned:
+                raise
+            except Exception as e:  # noqa: BLE001
+                if not _is_cuda_oom(e) or attempt == OOM_LOCAL_RETRIES:
+                    raise
+                self.whisper.unload()
+                try:
+                    import torch  # type: ignore
+
+                    torch.cuda.empty_cache()
+                except Exception:  # noqa: BLE001 - torch가 없거나 CUDA가 없으면 무시
+                    pass
+                info = gpu_info()
+                log.warning(
+                    "GPU 메모리 부족(%d/%d) — %d초 기다렸다가 같은 조각을 다시 받아씁니다 (GPU 사용 %s/%sMB)",
+                    attempt, OOM_LOCAL_RETRIES, OOM_LOCAL_WAIT_SEC,
+                    info.get("gpuMemUsedMb", "?"), info.get("gpuMemTotalMb", "?"),
+                )
+                waited = 0.0
+                while waited < OOM_LOCAL_WAIT_SEC:
+                    if should_abort() or self.shutdown.stop_requested.is_set():
+                        raise JobAbandoned("GPU 메모리 대기 중 중단")
+                    self.shutdown.sleep(5)
+                    waited += 5
+        raise JobError("GPU 메모리 부족이 계속되어 받아쓰기를 하지 못했습니다", retryable=True)
 
     def _summarize(self, payload: dict, should_abort: Callable[[], bool]) -> dict:
         self.whisper.unload()
         chunks = payload.get("chunks") or []
+        # >>> tinyasr
+        chunks = term_fix.fix_chunks(chunks, should_abort)
+        # <<< tinyasr
         log.info("요약: 녹음 %s '%s' (조각 %d개)", payload.get("recordingId"), payload.get("title"), len(chunks))
         summary = summarize_chunks(
             self.ollama,
@@ -1281,7 +1537,10 @@ def self_test(cfg: Config) -> int:
     print(f"워커 ID      : {cfg.worker_id}")
     print(f"서버         : {cfg.server_url}")
     print(f"Whisper      : {cfg.whisper_model} / {cfg.whisper_device} / {cfg.whisper_compute_type}")
-    print(f"Ollama       : {cfg.ollama_url} / {cfg.ollama_model}")
+    if cfg.llm_backend == "openai":
+        print(f"LLM          : openai 호환 {cfg.llm_url} / {cfg.llm_model}")
+    else:
+        print(f"LLM          : Ollama {cfg.ollama_url} / {cfg.ollama_model}")
     print(f"임시 폴더    : {cfg.tmp_dir}")
     print("-" * 60)
 
@@ -1341,7 +1600,31 @@ def self_test(cfg: Config) -> int:
     finally:
         _remove_quietly(wav_path)
 
-    # 3. Ollama
+    # 3. LLM
+    if cfg.llm_backend == "openai":
+        try:
+            headers = {"Authorization": f"Bearer {cfg.llm_api_key}"} if cfg.llm_api_key else {}
+            resp = requests.get(f"{cfg.llm_url}/v1/models", headers=headers, timeout=(5, 15))
+            resp.raise_for_status()
+            ids = [m.get("id", "") for m in resp.json().get("data", [])]
+            results.append(("LLM", True, f"llama-server 연결 OK, 올라간 모델: {', '.join(ids) if ids else '(이름 없음)'}"))
+        except requests.RequestException as e:
+            results.append(("LLM", False, f"LLM 서버에 연결할 수 없습니다({cfg.llm_url}): {e} → llama-server 서비스 실행 여부 확인"))
+        except ValueError as e:
+            results.append(("LLM", False, f"LLM 서버 응답 형식 오류: {e}"))
+    else:
+        _self_test_ollama(cfg, results)
+
+    print()
+    for name, ok, message in results:
+        print(f"[{'통과' if ok else '실패'}] {name}: {message}")
+    print("-" * 60)
+    all_ok = all(ok for _, ok, _ in results)
+    print("모든 점검 통과! 'run_worker' 스크립트로 워커를 실행하세요." if all_ok else "실패한 항목을 고친 뒤 다시 점검하세요.")
+    return 0 if all_ok else 1
+
+
+def _self_test_ollama(cfg: Config, results: list[tuple[str, bool, str]]) -> None:
     try:
         resp = requests.get(f"{cfg.ollama_url}/api/tags", timeout=(5, 15))
         resp.raise_for_status()
@@ -1358,14 +1641,6 @@ def self_test(cfg: Config) -> int:
     except ValueError as e:
         results.append(("Ollama", False, f"Ollama 응답 형식 오류: {e}"))
 
-    print()
-    for name, ok, message in results:
-        print(f"[{'통과' if ok else '실패'}] {name}: {message}")
-    print("-" * 60)
-    all_ok = all(ok for _, ok, _ in results)
-    print("모든 점검 통과! 'run_worker' 스크립트로 워커를 실행하세요." if all_ok else "실패한 항목을 고친 뒤 다시 점검하세요.")
-    return 0 if all_ok else 1
-
 
 # ---------------------------------------------------------------------------
 # main
@@ -1374,7 +1649,7 @@ def self_test(cfg: Config) -> int:
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="StudyNote 받아쓰기·요약 워커")
-    parser.add_argument("--self-test", action="store_true", help="서버 연결·워커 키·Whisper·Ollama를 점검하고 종료")
+    parser.add_argument("--self-test", action="store_true", help="서버 연결·워커 키·Whisper·LLM을 점검하고 종료")
     args = parser.parse_args(argv)
 
     setup_logging()

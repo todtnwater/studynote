@@ -49,6 +49,19 @@ public class JobStatusService {
             Integer chunkSeq) {
     }
 
+    /** 받아쓰기에 실패한 조각. hasAudio가 true면 '다시 받아쓰기'를 할 수 있다 */
+    public record FailedChunkView(
+            Long chunkId,
+            Long recordingId,
+            String recordingTitle,
+            String recordingStatus,
+            int seq,
+            long offsetMs,
+            LocalDateTime createdAt,
+            boolean hasAudio,
+            String lastError) {
+    }
+
     public record StatusView(
             List<WorkerView> workers,
             Map<String, Long> counts,
@@ -143,6 +156,35 @@ public class JobStatusService {
                 done24 == null ? 0 : done24,
                 failed24 == null ? 0 : failed24,
                 recent);
+    }
+
+    /** 받아쓰기 실패 조각 목록 (최근 것부터 최대 100개) */
+    public List<FailedChunkView> failedChunks() {
+        return jdbc.query(
+                "SELECT c.id, c.recording_id, r.title, r.status AS recording_status, c.seq, c.offset_ms, c.created_at, "
+                        + "       c.audio_path, "
+                        + "       (SELECT j.error FROM job j WHERE j.type = 'TRANSCRIBE' AND j.ref_id = c.id "
+                        + "        ORDER BY j.id DESC LIMIT 1) AS last_error "
+                        + "FROM recording_chunk c "
+                        + "JOIN recording r ON r.id = c.recording_id "
+                        + "WHERE c.status = 'FAILED' "
+                        + "ORDER BY c.id DESC LIMIT 100",
+                (rs, i) -> {
+                    String error = rs.getString("last_error");
+                    if (error != null && error.length() > 300) {
+                        error = error.substring(0, 300) + "…";
+                    }
+                    return new FailedChunkView(
+                            rs.getLong("id"),
+                            rs.getLong("recording_id"),
+                            rs.getString("title"),
+                            rs.getString("recording_status"),
+                            rs.getInt("seq"),
+                            rs.getLong("offset_ms"),
+                            toLocal(rs.getTimestamp("created_at")),
+                            rs.getString("audio_path") != null,
+                            error);
+                });
     }
 
     private static LocalDateTime toLocal(Timestamp ts) {
