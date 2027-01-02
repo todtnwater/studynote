@@ -114,13 +114,12 @@ STUDYNOTE_WORKER_KEY=生成したキー DB_PASSWORD=ここにパスワード \
 ```bash
 cd worker
 cp .env.example .env
-./run_worker.sh --self-test       # 動作確認
-./run_worker.sh                   # 実行
+./run_worker.sh
 ```
 
 詳しい手順は [worker/README.md](worker/README.md)（韓国語）にあります。
 
-既定ではTinyASRで文字起こしを行うため、`~/tinyasr` にTinyASRをビルドしておく必要があります。TinyASRの代わりにfaster-whisperをGPUで使う場合は、`.env` に `TINYASR_ENABLED=0` を設定してください。
+既定ではTinyASRで文字起こしを行うため、`~/tinyasr` にTinyASRをビルドしておく必要があります。ビルド手順も上記の文書にあります。
 
 リアルタイム字幕を使うには、TinyASRを用意したうえで `worker/live_server.py` を実行し、そのアドレスをサーバーの `STUDYNOTE_LIVE_URL` に設定します。翻訳も使う場合は、`~/tinytranslate` にTinyTranslateも必要です。
 

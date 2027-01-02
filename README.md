@@ -114,13 +114,12 @@ STUDYNOTE_WORKER_KEY=위에서_만든_키 DB_PASSWORD=여기에_비밀번호 \
 ```bash
 cd worker
 cp .env.example .env
-./run_worker.sh --self-test       # 점검
-./run_worker.sh                   # 실행
+./run_worker.sh
 ```
 
 자세한 설치 방법은 [worker/README.md](worker/README.md)에 있습니다.
 
-기본 설정은 TinyASR로 받아쓰기 때문에 `~/tinyasr`에 TinyASR을 빌드해 두어야 합니다. TinyASR 대신 faster-whisper를 GPU로 쓰려면 `.env`에 `TINYASR_ENABLED=0`을 넣으세요.
+기본 설정은 TinyASR로 받아쓰기 때문에 `~/tinyasr`에 TinyASR을 빌드해 두어야 합니다. 빌드 방법도 위 문서에 있습니다.
 
 실시간 자막을 쓰려면 TinyASR을 준비한 뒤 `worker/live_server.py`를 실행하고, 그 주소를 서버의 `STUDYNOTE_LIVE_URL`에 넣습니다. 번역까지 쓰려면 `~/tinytranslate`에 TinyTranslate도 필요합니다.
 
