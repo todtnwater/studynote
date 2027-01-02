@@ -1,6 +1,6 @@
 # StudyNote 워커 (받아쓰기·요약)
 
-오멘16 노트북(RTX 5060 Laptop 8GB)에서 돌아가는 Python 워커입니다.
+RTX 5060 Laptop 8GB에서 돌아가는 Python 워커입니다.
 홈서버의 StudyNote(Spring Boot)에서 일을 하나씩 받아와서
 
 - **TRANSCRIBE**: 5분짜리 녹음 조각을 faster-whisper(`large-v3`)로 받아쓰기
